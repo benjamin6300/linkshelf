@@ -117,3 +117,47 @@ The included `netlify.toml` provides the React Router fallback. Set backend `CLI
 
 ### WhatsApp test
 Once the frontend and API are deployed, create a seller account, set the WhatsApp number in international format without `+` or spaces (Nigeria example: `2348012345678`), add a product, and open the public catalogue on your phone. Test individual and multi-product enquiries. WhatsApp opens with a pre-filled message; the customer still presses Send.
+
+## Temporary online testing (Netlify + Render + Neon)
+
+For a low-cost test environment, keep the React frontend on Netlify, run the Express API on Render, and use a Neon PostgreSQL database. This is a test setup, not a production recommendation without persistent image storage and backups.
+
+### 1. Create a Neon PostgreSQL database
+
+- Create a project at https://console.neon.tech/.
+- Copy the pooled PostgreSQL connection string from the Connect dialog.
+- Keep the password private. Use the connection string as the Render `DATABASE_URL` value. The connection string should include `sslmode=require`.
+
+### 2. Deploy the API on Render
+
+- Open https://dashboard.render.com/ and choose New > Web Service.
+- Connect the GitHub repository `benjamin6300/linkshelf` and branch `main`.
+- Leave Root Directory blank.
+- Runtime: Node.
+- Build command: `npm install && npm run db:generate && npm run build`.
+- Start command: `npm start`.
+- Health check path: `/api/health`.
+- Add environment variables:
+  - `DATABASE_URL`: the Neon pooled connection string.
+  - `JWT_SECRET`: a long random secret (Render can generate one).
+  - `CLIENT_ORIGIN`: `https://linkshelf-yudw.netlify.app` (replace if the Netlify URL differs).
+- Choose the Free instance for testing and deploy.
+
+A `render.yaml` Blueprint is included with these settings. It still requires the `DATABASE_URL` and `CLIENT_ORIGIN` values.
+
+### 3. Connect Netlify to the API
+
+- In Netlify, open the LinkShelf site > Project configuration > Environment variables.
+- Add `VITE_API_URL` with value `https://YOUR-RENDER-SERVICE.onrender.com/api` (replace with the actual Render service URL).
+- Save and trigger a new deploy so Vite embeds the value in the frontend.
+
+### 4. Test
+
+- Open `https://YOUR-RENDER-SERVICE.onrender.com/api/health`. It should return JSON with `ok: true`.
+- Open the Netlify site, register a test account, create a shop, add products and test the catalogue's WhatsApp enquiry links.
+
+### Testing limitations
+
+- Render free web services may sleep after inactivity and take time to wake up on the next request.
+- The current API stores uploaded product images on the service's local filesystem. On a free ephemeral service, uploaded images can disappear after a restart or redeploy. This is acceptable only for temporary functional testing; use persistent object storage before production.
+- Use test accounts and non-sensitive sample data. Do not put production customer data into this test environment.

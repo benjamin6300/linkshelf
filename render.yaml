@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: linkshelf-api
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm install && npm run db:generate && npm run db:push && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        sync: false
