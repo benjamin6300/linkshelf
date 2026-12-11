@@ -57,6 +57,10 @@ class Query {
         if (this.action === 'select') {
           data = this.filters.slug ? await request(`/shops/by-slug/${encodeURIComponent(this.filters.slug)}`) : await request('/shops/mine');
         } else if (this.action === 'upsert') data = await request('/shops/mine', { method: 'PUT', body: JSON.stringify(this.payload) });
+      } else if (this.table === 'categories') {
+        if (this.action === 'select') data = await request('/categories/mine');
+        else if (this.action === 'insert') data = await request('/categories', { method: 'POST', body: JSON.stringify(this.payload) });
+        else if (this.action === 'delete') data = await request(`/categories/${encodeURIComponent(this.filters.id)}`, { method: 'DELETE' });
       } else if (this.table === 'products') {
         if (this.action === 'select') {
           data = this.filters.is_available === true
