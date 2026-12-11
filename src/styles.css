@@ -8,3 +8,5 @@
 .auth-card .password-field input{width:100%;padding-right:48px}
 .auth-card .password-field .password-toggle{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:38px;height:34px;padding:0;border:0;border-radius:7px;background:transparent;color:#687466;display:grid;place-items:center;z-index:1}
 .auth-card .password-field .password-toggle:hover{background:#f1f4ee}
+
+.auth-forgot{display:block;margin:-4px 0 16px auto;padding:0;border:0;background:transparent;color:#527445;font-size:11px;font-weight:700}.auth-divider{display:flex;align-items:center;gap:12px;margin:19px 0;color:#a0a69b;font-size:10px}.auth-divider:before,.auth-divider:after{content:'';height:1px;background:#e9ece5;flex:1}.google-button{margin-top:0;text-decoration:none!important}.google-button:hover{background:#f7f9f5}.auth-success{padding:11px;background:#edf6e8;color:#416737;border-radius:8px;font-size:12px;line-height:1.5;margin:12px 0}
