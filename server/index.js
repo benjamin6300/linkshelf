@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { randomBytes, createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
 
@@ -32,6 +33,15 @@ function auth(req, res, next) {
 }
 const publicUser = u => ({ id: u.id, email: u.email, user_metadata: { full_name: u.fullName } });
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'LinkShelf API' }));
+
+const frontendUrl = (process.env.FRONTEND_URL || 'https://linkshelf-yudw.netlify.app').replace(/\/$/, '');
+const googleCallback = process.env.GOOGLE_REDIRECT_URI || 'https://linkshelf-api-ovuj.onrender.com/api/auth/google/callback';
+const hashToken = value => createHash('sha256').update(value).digest('hex');
+app.post('/api/auth/forgot-password', async (req,res) => { try { const email=String(req.body.email||'').toLowerCase().trim(),user=await prisma.user.findUnique({where:{email}}); if(user&&process.env.RESEND_API_KEY&&process.env.EMAIL_FROM){const raw=randomBytes(32).toString('hex');await prisma.passwordResetToken.deleteMany({where:{userId:user.id,usedAt:null}});await prisma.passwordResetToken.create({data:{userId:user.id,tokenHash:hashToken(raw),expiresAt:new Date(Date.now()+1800000)}});const link=`${frontendUrl}/reset-password?token=${raw}`;const sent=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${process.env.RESEND_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({from:process.env.EMAIL_FROM,to:[user.email],subject:'Reset your LinkShelf password',html:`<p>Reset your LinkShelf password using the link below. It expires in 30 minutes.</p><p><a href="${link}">Reset password</a></p><p>If you did not request this, ignore this email.</p>`})});if(!sent.ok)console.error('Resend email failed:',await sent.text());}res.json({message:'If an account exists for that email, a password reset link will be sent.'});}catch(e){console.error(e);res.status(500).json({error:'Could not process password reset request.'});}});
+app.post('/api/auth/reset-password',async(req,res)=>{try{const token=String(req.body.token||''),password=String(req.body.password||'');if(password.length<8)return res.status(400).json({error:'Password must be at least 8 characters.'});const record=await prisma.passwordResetToken.findFirst({where:{tokenHash:hashToken(token),usedAt:null,expiresAt:{gt:new Date()}}});if(!record)return res.status(400).json({error:'This reset link is invalid or has expired. Request a new one.'});await prisma.$transaction(async tx=>{await tx.user.update({where:{id:record.userId},data:{passwordHash:await bcrypt.hash(password,12)}});await tx.passwordResetToken.updateMany({where:{userId:record.userId,usedAt:null},data:{usedAt:new Date()}})});res.json({message:'Password updated. You can now log in.'});}catch(e){console.error(e);res.status(500).json({error:'Could not reset password.'});}});
+app.get('/api/auth/google/start',(_req,res)=>{if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)return res.status(503).send('Google sign-in is not configured yet.');const state=jwt.sign({purpose:'google-oauth',nonce:randomBytes(16).toString('hex')},JWT_SECRET,{expiresIn:'10m'});const q=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:googleCallback,response_type:'code',scope:'openid email profile',state,prompt:'select_account'});res.redirect('https://accounts.google.com/o/oauth2/v2/auth?'+q.toString());});
+app.get('/api/auth/google/callback',async(req,res)=>{try{const state=jwt.verify(String(req.query.state||''),JWT_SECRET);if(state.purpose!=='google-oauth'||!req.query.code)throw new Error('Invalid Google sign-in state.');const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:String(req.query.code),client_id:process.env.GOOGLE_CLIENT_ID,client_secret:process.env.GOOGLE_CLIENT_SECRET,redirect_uri:googleCallback,grant_type:'authorization_code'})});const tokens=await response.json();if(!response.ok||!tokens.id_token)throw new Error('Google token exchange failed.');const verify=await fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(tokens.id_token)),info=await verify.json();if(!verify.ok||info.aud!==process.env.GOOGLE_CLIENT_ID||info.email_verified!=='true'||!info.email)throw new Error('Google did not return a verified email.');const email=String(info.email).toLowerCase();let user=await prisma.user.findUnique({where:{email}});if(!user)user=await prisma.user.create({data:{email,fullName:info.name||email.split('@')[0],passwordHash:null}});res.redirect(`${frontendUrl}/login?token=${encodeURIComponent(tokenFor(user))}`);}catch(e){console.error('Google OAuth error:',e);res.redirect(`${frontendUrl}/login?google_error=${encodeURIComponent('Google sign-in could not be completed. Please try again.')}`);}});
+
 app.post('/api/auth/signup', async (req, res) => {
   try {
     const { email, password, full_name } = req.body || {};
@@ -45,7 +55,7 @@ app.post('/api/auth/signup', async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not create account.' }); }
 });
 app.post('/api/auth/login', async (req, res) => {
-  try { const user = await prisma.user.findUnique({ where: { email: String(req.body.email || '').toLowerCase().trim() } }); if (!user || !await bcrypt.compare(req.body.password || '', user.passwordHash)) return res.status(401).json({ error: 'Email or password is incorrect.' }); res.json({ user: publicUser(user), token: tokenFor(user) }); }
+  try { const user = await prisma.user.findUnique({ where: { email: String(req.body.email || '').toLowerCase().trim() } }); if (!user || !user.passwordHash || !await bcrypt.compare(req.body.password || '', user.passwordHash)) return res.status(401).json({ error: 'Email or password is incorrect.' }); res.json({ user: publicUser(user), token: tokenFor(user) }); }
   catch (e) { console.error(e); res.status(500).json({ error: 'Could not log in.' }); }
 });
 app.get('/api/auth/me', auth, async (req, res) => { const user = await prisma.user.findUnique({ where: { id: req.user.sub } }); if (!user) return res.status(401).json({ error: 'Account not found.' }); res.json({ user: publicUser(user) }); });
