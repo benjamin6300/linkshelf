@@ -82,4 +82,31 @@ function productIn(b, ownerId) { return { ownerId, name: String(b.name || '').tr
 app.use((err, _req, res, _next) => { console.error(err); res.status(400).json({ error: err.message || 'Request failed.' }); });
 const clientDist = path.resolve(__dirname, '../dist');
 if (fs.existsSync(clientDist)) { app.use(express.static(clientDist)); app.get('*', (_req, res) => res.sendFile(path.join(clientDist, 'index.html'))); }
+
+function requireOwner(req,res,next) {
+  const allowed=(process.env.OWNER_EMAILS||'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean);
+  if(!allowed.length)return res.status(503).json({error:'Owner access is not configured. Set OWNER_EMAILS in the server environment.'});
+  if(!allowed.includes(String(req.user?.email||'').toLowerCase()))return res.status(403).json({error:'You do not have permission to access the owner dashboard.'});
+  next();
+}
+app.get('/api/admin/overview',auth,requireOwner,async(_req,res)=>{
+ try {
+  const [users,shops,products,recentUsers,recentShops]=await Promise.all([
+   prisma.user.count(),prisma.shop.count(),prisma.product.count(),
+   prisma.user.findMany({select:{id:true,fullName:true,email:true,createdAt:true},orderBy:{createdAt:'desc'},take:8}),
+   prisma.shop.findMany({select:{id:true,businessName:true,slug:true,createdAt:true,owner:{select:{email:true,fullName:true}}},orderBy:{createdAt:'desc'},take:8})
+  ]);
+  res.json({metrics:{users,shops,products,usersWithoutShop:Math.max(0,users-shops)},recentUsers,recentShops});
+ }catch(e){console.error(e);res.status(500).json({error:'Could not load owner overview.'});}
+});
+app.get('/api/admin/users',auth,requireOwner,async(req,res)=>{
+ try {const q=String(req.query.q||'').trim();const rows=await prisma.user.findMany({where:q?{OR:[{email:{contains:q,mode:'insensitive'}},{fullName:{contains:q,mode:'insensitive'}}]}:{},select:{id:true,fullName:true,email:true,createdAt:true,shop:{select:{businessName:true,slug:true}}},orderBy:{createdAt:'desc'},take:100});res.json(rows);}catch(e){console.error(e);res.status(500).json({error:'Could not load users.'});}
+});
+app.get('/api/admin/shops',auth,requireOwner,async(req,res)=>{
+ try {const q=String(req.query.q||'').trim();const rows=await prisma.shop.findMany({where:q?{OR:[{businessName:{contains:q,mode:'insensitive'}},{slug:{contains:q,mode:'insensitive'}},{owner:{email:{contains:q,mode:'insensitive'}}}]}:{},select:{id:true,ownerId:true,businessName:true,slug:true,description:true,whatsapp:true,location:true,createdAt:true,owner:{select:{fullName:true,email:true}}},orderBy:{createdAt:'desc'},take:100});const withCounts=await Promise.all(rows.map(async s=>({...s,productCount:await prisma.product.count({where:{ownerId:s.ownerId}})})));res.json(withCounts.map(({ownerId,...s})=>s));}catch(e){console.error(e);res.status(500).json({error:'Could not load shops.'});}
+});
+app.get('/api/admin/products',auth,requireOwner,async(req,res)=>{
+ try {const q=String(req.query.q||'').trim();const rows=await prisma.product.findMany({where:q?{OR:[{name:{contains:q,mode:'insensitive'}},{category:{contains:q,mode:'insensitive'}},{owner:{email:{contains:q,mode:'insensitive'}}}]}:{},select:{id:true,name:true,category:true,price:true,priceType:true,isAvailable:true,createdAt:true,owner:{select:{email:true,shop:{select:{businessName:true,slug:true}}}}},orderBy:{createdAt:'desc'},take:100});res.json(rows.map(p=>({...p,price:p.price===null?null:Number(p.price)})));}catch(e){console.error(e);res.status(500).json({error:'Could not load products.'});}
+});
+
 app.listen(PORT, () => console.log(`LinkShelf API listening on ${PORT}`));
