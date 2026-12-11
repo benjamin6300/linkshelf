@@ -15,6 +15,7 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   shop         Shop?
   products     Product[]
+  categories   Category[]
   @@map("users")
 }
 
@@ -30,6 +31,17 @@ model Shop {
   updatedAt    DateTime @updatedAt @map("updated_at")
   owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   @@map("shops")
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  ownerId   String   @map("owner_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@unique([ownerId, name])
+  @@index([ownerId])
+  @@map("categories")
 }
 
 model Product {
