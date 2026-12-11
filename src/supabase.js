@@ -31,6 +31,9 @@ const auth = {
       return result({ user: data.user, session: { access_token: data.token } });
     } catch (error) { return result(null, error); }
   },
+  async forgotPasswordForEmail(email) { try { return result(await request('/auth/forgot-password',{method:'POST',body:JSON.stringify({email})})); } catch(error) { return result(null,error); } },
+  async resetPassword(token,password) { try { return result(await request('/auth/reset-password',{method:'POST',body:JSON.stringify({token,password})})); } catch(error) { return result(null,error); } },
+  setSession(accessToken) { localStorage.setItem(TOKEN_KEY,accessToken); },
   async getUser() {
     try { const data = await request('/auth/me'); return result({ user: data.user }); }
     catch (error) { return result({ user: null }, error); }

@@ -14,3 +14,15 @@ services:
         generateValue: true
       - key: CLIENT_ORIGIN
         sync: false
+      - key: FRONTEND_URL
+        value: https://linkshelf-yudw.netlify.app
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://linkshelf-api-ovuj.onrender.com/api/auth/google/callback
